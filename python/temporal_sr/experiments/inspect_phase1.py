@@ -14,7 +14,7 @@ from temporal_sr.visualizations.sequences import plot_jitter_positions
 
 
 def main() -> None:
-    out_dir = Path("benchmarks/plots")
+    out_dir = Path("benchmarks/phase1")
     out_dir.mkdir(parents=True, exist_ok=True)
 
     cfg = DatasetConfig(

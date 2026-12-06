@@ -2,15 +2,21 @@
 
 A from-scratch temporal super-resolution pipeline inspired by modern real-time reconstruction techniques (e.g., NVIDIA DLSS), built progressively in Python/NumPy before porting inference to C++20, SIMD, and CUDA.
 
-## Current Status: Phase 1 Complete
+## Current Status: Phase 2 Complete
 
-Phase 1 provides a deterministic synthetic video-generation and degradation pipeline, exact backward motion vectors with disocclusion validity masks, spatial upscaling baselines, quality metrics, visualization utilities, and reproducible benchmarks—implemented strictly in pure NumPy.
+* **Phase 1 (Complete):** Deterministic synthetic video-generation and degradation pipeline, exact backward motion vectors with disocclusion validity masks, spatial upscaling baselines, quality metrics, and visualization utilities—strictly in pure NumPy.
+* **Phase 2 (Complete):** From-scratch NumPy neural network engine (`im2col` `Conv2D`, `PixelShuffle`, `LeakyReLU`, `MSELoss`, `CharbonnierLoss`, `Adam`), numerical gradient verification, and a residual Single-Image Super-Resolution (`SISRNet`) baseline. See **[Phase 2 Report & Visualizations](docs/phase2.md)**.
 
 ## Project Structure
 
 ```text
 temporal-sr/
 ├── pyproject.toml
+├── docs/
+│   ├── phase2.md                      # Phase 2 architecture, benchmarks, and plots
+├── benchmarks/
+│   ├── phase1/                        # Saved Phase 1 visual inspection plots
+│   └── phase2/                        # Saved Phase 2 training, residual, and activation plots
 ├── python/temporal_sr/
 │   ├── data/
 │   │   ├── config.py                  # Scene, Degradation, and Dataset dataclasses
@@ -22,12 +28,26 @@ temporal-sr/
 │   │   ├── nearest.py                 # Pure NumPy nearest-neighbor upscaler
 │   │   ├── bilinear.py                # Pure NumPy vectorized bilinear upscaler
 │   │   └── bicubic.py                 # Pure NumPy separable Catmull-Rom bicubic upscaler
+│   ├── nn/
+│   │   ├── layers/conv2d.py           # im2col/col2im Conv2D with manual backprop
+│   │   ├── layers/pixel_shuffle.py    # Sub-pixel upsampling layer
+│   │   ├── activations.py             # LeakyReLU
+│   │   ├── losses.py                  # CharbonnierLoss and MSELoss
+│   │   ├── optimizers.py              # Adam optimizer
+│   │   └── sisr.py                    # Residual SISRNet (Bicubic skip + PixelShuffle)
+│   ├── training/
+│   │   └── trainer.py                 # Patch sampler, training loop, and decoupled evaluator
 │   ├── metrics/
 │   │   └── image_quality.py           # Pure NumPy PSNR & SSIM ([0, 1] range)
-│   └── visualizations/
-│       ├── frames.py                  # Side-by-side reconstructions & motion quiver plots
-│       └── sequences.py               # Subpixel Halton jitter scatter plots
-└── tests/python/                      # 19 deterministic pytest unit & benchmark tests
+│   ├── visualizations/
+│   │   ├── frames.py                  # Side-by-side reconstructions & motion quiver plots
+│   │   ├── sequences.py               # Subpixel Halton jitter scatter plots
+│   │   └── nn_viz.py                  # Training loss, error heatmaps, and layer activations
+│   └── experiments/
+│       ├── inspect_phase1.py          # Generates docs/assets/phase1/*.png
+│       ├── inspect_phase2.py          # Generates docs/assets/phase2/*.png
+│       └── train_sisr.py              # Trains SISRNet and benchmarks vs. spatial baselines
+└── tests/python/                      # Deterministic pytest unit, gradient, and benchmark tests
 ```
 
 ## Core Conventions
@@ -37,17 +57,9 @@ temporal-sr/
 * **Subpixel Sampling Jitter (`[T, 2]`):** Deterministic Halton `(2, 3)` offsets in **LR pixel units** `[-0.5, 0.5)`, applied to the HR sampling grid as `(jx * scale, jy * scale)` during LR image formation.
 * **Pixel-Center Alignment:** `x_src = (x_dst + 0.5) / scale - 0.5` (`align_corners=False`).
 
-## Phase 1 Benchmarks (128x128 HR -> 64x64 LR, 5 Frames, 2x Scale)
+## Benchmarks (128x128 HR -> 64x64 LR, 5 Held-Out Frames, 2x Scale)
 
-### Historical Baseline (Initial Box Downsampling, Metric Time Included)
-
-| Method | PSNR (dB) | SSIM | ms/frame (incl. metrics) |
-| :--- | :---: | :---: | :---: |
-| Nearest | 34.79 | 0.9555 | 10.23 |
-| Bilinear | 36.45 | 0.9874 | 11.25 |
-| Bicubic | 37.34 | 0.9900 | 10.98 |
-
-### Refined Pipeline (Reconstruction Latency Decoupled from Metrics)
+### Phase 1 Spatial Baselines (Reconstruction Latency Decoupled from Metrics)
 
 | Degradation Config | Method | PSNR (dB) | SSIM | Recon ms/frame |
 | :--- | :--- | :---: | :---: | :---: |
@@ -61,9 +73,29 @@ temporal-sr/
 | `gaussian_halton_jitter` (sigma=1.0, k=5) | Bilinear | 33.61 | 0.9733 | 1.113 |
 | `gaussian_halton_jitter` (sigma=1.0, k=5) | Bicubic | 34.16 | 0.9768 | 0.377 |
 
-## Running Tests
+### Phase 2 Single-Image Neural Baseline (`box_no_jitter`)
+
+| Method | PSNR (dB) | SSIM | Recon ms/frame |
+| :--- | :---: | :---: | :---: |
+| Nearest | 34.79 | 0.9555 | 0.132 |
+| Bilinear | 36.45 | 0.9874 | 1.187 |
+| Bicubic | 37.34 | 0.9900 | 0.359 |
+| **SISRNet (Pure NumPy)** | **37.96** | **0.9890** | **3.037** |
+
+## Visualizations
+
+### Phase 1: Synthetic Pipeline & Motion Vectors
+![Phase 1 Reconstruction Comparison](benchmarks/phase1/phase1_comparison.png)
+![Phase 1 Motion Field and Validity Mask](benchmarks/phase1/phase1_motion_and_mask.png)
+![Phase 1 Halton Jitter](benchmarks/phase1/phase1_halton_jitter.png)
+
+### Phase 2: Neural Engine & SISR Baseline
+Full training curves, learned residuals, error heatmaps, and internal layer activations are documented in **[docs/phase2.md](docs/phase2.md)**.
+
+## Running Tests & Experiments
 
 ```powershell
 uv sync
 uv run pytest -s tests/python/
+uv run python python/temporal_sr/experiments/train_sisr.py
 ```
