@@ -22,9 +22,10 @@ def _cubic_weights(t: np.ndarray, a: float = -0.5) -> np.ndarray:
     return w
 
 
-def _resample_1d(arr: np.ndarray, out_size: int, axis: int, scale: int) -> np.ndarray:
+def _resample_1d_at(arr: np.ndarray, coords: np.ndarray, axis: int) -> np.ndarray:
+    """Cubic resampling of arr along one axis at arbitrary float32 source coordinates."""
     in_size = arr.shape[axis]
-    coords = (np.arange(out_size, dtype=np.float32) + 0.5) / scale - 0.5
+    out_size = coords.shape[0]
     base = np.floor(coords).astype(np.int32)
 
     offsets = np.array([-1, 0, 1, 2], dtype=np.int32)[:, None]
@@ -37,6 +38,11 @@ def _resample_1d(arr: np.ndarray, out_size: int, axis: int, scale: int) -> np.nd
     w_shape[axis] = 4
     w_shape[axis + 1] = out_size
     return np.sum(gathered * weights.reshape(w_shape), axis=axis)
+
+
+def _resample_1d(arr: np.ndarray, out_size: int, axis: int, scale: int) -> np.ndarray:
+    coords = (np.arange(out_size, dtype=np.float32) + 0.5) / scale - 0.5
+    return _resample_1d_at(arr, coords, axis)
 
 
 def upscale_bicubic(img: np.ndarray, scale: int = 2) -> np.ndarray:

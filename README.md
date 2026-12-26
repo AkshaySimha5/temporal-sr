@@ -2,10 +2,11 @@
 
 A from-scratch temporal super-resolution pipeline inspired by modern real-time reconstruction techniques (e.g., NVIDIA DLSS), built progressively in Python/NumPy before porting inference to C++20, SIMD, and CUDA.
 
-## Current Status: Phase 2 Complete
+## Current Status: Phase 3 Complete
 
 * **Phase 1 (Complete):** Deterministic synthetic video-generation and degradation pipeline, exact backward motion vectors with disocclusion validity masks, spatial upscaling baselines, quality metrics, and visualization utilities—strictly in pure NumPy.
 * **Phase 2 (Complete):** From-scratch NumPy neural network engine (`im2col` `Conv2D`, `PixelShuffle`, `LeakyReLU`, `MSELoss`, `CharbonnierLoss`, `Adam`), numerical gradient verification, and a residual Single-Image Super-Resolution (`SISRNet`) baseline. See **[Phase 2 Report & Visualizations](docs/phase2.md)**.
+* **Phase 3 (Complete):** Analytical temporal super-resolution: jitter-corrected upscaling, backward motion reprojection, and history accumulation with disocclusion masking, neighbourhood clamping, and sample confidence, plus temporal stability metrics. See **[Phase 3 Report & Visualizations](docs/phase3.md)**.
 
 ## Project Structure
 
@@ -14,9 +15,11 @@ temporal-sr/
 ├── pyproject.toml
 ├── docs/
 │   ├── phase2.md                      # Phase 2 architecture, benchmarks, and plots
+│   └── phase3.md                      # Phase 3 temporal methods, benchmarks, and findings
 ├── benchmarks/
 │   ├── phase1/                        # Saved Phase 1 visual inspection plots
-│   └── phase2/                        # Saved Phase 2 training, residual, and activation plots
+│   ├── phase2/                        # Saved Phase 2 training, residual, and activation plots
+│   └── phase3/                        # Saved Phase 3 comparison and per-frame PSNR plots
 ├── python/temporal_sr/
 │   ├── data/
 │   │   ├── config.py                  # Scene, Degradation, and Dataset dataclasses
@@ -35,17 +38,26 @@ temporal-sr/
 │   │   ├── losses.py                  # CharbonnierLoss and MSELoss
 │   │   ├── optimizers.py              # Adam optimizer
 │   │   └── sisr.py                    # Residual SISRNet (Bicubic skip + PixelShuffle)
+│   ├── temporal/
+│   │   ├── unjitter.py                # Jitter-corrected bicubic & sample confidence
+│   │   ├── warp.py                    # Backward motion reprojection (bilinear/bicubic)
+│   │   ├── accumulation.py            # Streaming history accumulation & clamping
+│   │   └── presets.py                 # Benchmarked accumulator settings
 │   ├── training/
 │   │   └── trainer.py                 # Patch sampler, training loop, and decoupled evaluator
 │   ├── metrics/
-│   │   └── image_quality.py           # Pure NumPy PSNR & SSIM ([0, 1] range)
+│   │   ├── image_quality.py           # Pure NumPy PSNR & SSIM ([0, 1] range)
+│   │   └── temporal_quality.py        # Flicker, warping error, and disocclusion error
 │   ├── visualizations/
 │   │   ├── frames.py                  # Side-by-side reconstructions & motion quiver plots
 │   │   ├── sequences.py               # Subpixel Halton jitter scatter plots
-│   │   └── nn_viz.py                  # Training loss, error heatmaps, and layer activations
+│   │   ├── nn_viz.py                  # Training loss, error heatmaps, and layer activations
+│   │   └── temporal_viz.py            # Per-frame PSNR and temporal comparison plots
 │   └── experiments/
-│       ├── inspect_phase1.py          # Generates docs/assets/phase1/*.png
-│       ├── inspect_phase2.py          # Generates docs/assets/phase2/*.png
+│       ├── inspect_phase1.py          # Generates benchmarks/phase1/*.png
+│       ├── inspect_phase2.py          # Generates benchmarks/phase2/*.png
+│       ├── inspect_phase3.py          # Generates benchmarks/phase3/*.png
+│       ├── benchmark_temporal.py      # Benchmarks temporal methods on both backgrounds
 │       └── train_sisr.py              # Trains SISRNet and benchmarks vs. spatial baselines
 └── tests/python/                      # Deterministic pytest unit, gradient, and benchmark tests
 ```
@@ -82,6 +94,19 @@ temporal-sr/
 | Bicubic | 37.34 | 0.9900 | 0.359 |
 | **SISRNet (Pure NumPy)** | **37.96** | **0.9890** | **3.037** |
 
+### Phase 3 Temporal Accumulation (`box_halton_jitter`, 30 Frames)
+
+Judged against jitter-corrected Bicubic, the strongest single-frame analytical baseline on jittered input. Flicker is x1000, lower is better.
+
+| Method | Textured PSNR (dB) | Textured flicker | Checkerboard PSNR (dB) | Checkerboard flicker |
+| :--- | :---: | :---: | :---: | :---: |
+| Bicubic (raw) | 34.45 | 14.19 | 18.50 | 89.07 |
+| Bicubic (unjittered) | 37.19 | 3.69 | 19.21 | 42.27 |
+| Naive EMA | 32.92 | 4.35 | 19.25 | 16.01 |
+| TAAU (3x3 clamp) | 34.15 | 4.27 | 19.30 | 16.88 |
+| Mask-guided EMA | 37.59 | 2.93 | 19.49 | 14.62 |
+| **Confidence TAAU** | **37.94** | **2.42** | **20.55** | **6.42** |
+
 ## Visualizations
 
 ### Phase 1: Synthetic Pipeline & Motion Vectors
@@ -92,10 +117,16 @@ temporal-sr/
 ### Phase 2: Neural Engine & SISR Baseline
 Full training curves, learned residuals, error heatmaps, and internal layer activations are documented in **[docs/phase2.md](docs/phase2.md)**.
 
+### Phase 3: Temporal Accumulation
+![Phase 3 PSNR over Time](benchmarks/phase3/phase3_psnr_over_time.png)
+
+Reconstructions, error maps, and findings are in **[docs/phase3.md](docs/phase3.md)**.
+
 ## Running Tests & Experiments
 
 ```powershell
 uv sync
 uv run pytest -s tests/python/
 uv run python python/temporal_sr/experiments/train_sisr.py
+uv run python python/temporal_sr/experiments/benchmark_temporal.py
 ```
